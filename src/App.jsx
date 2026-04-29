@@ -227,6 +227,26 @@ const VADEMECUM = [
 ];
 
 // =============================================================================
+// TASQUES ADMINISTRATIVES — checklist intern del REP per cada projecte
+// =============================================================================
+const TASQUES_ADMIN = [
+  { id: 'povi', label: "Donar d'alta al Excel POVI" },
+  { id: 'carpeta-servidor', label: 'Crear carpeta al servidor' },
+  { id: 'carpeta-outlook', label: 'Crear carpeta a Outlook' },
+  { id: 'esdeveniment', label: 'Crear esdeveniment al calendari (Keren i Xavi en còpia)' },
+];
+
+function tasquesAdminPerDefecte() {
+  return TASQUES_ADMIN.map(t => ({ id: t.id, fet: false, dataFet: null, observacions: '' }));
+}
+
+function comptesAdmin(tasques) {
+  const llista = tasques || [];
+  const fets = llista.filter(t => t.fet).length;
+  return { fets, total: TASQUES_ADMIN.length, pendents: TASQUES_ADMIN.length - fets };
+}
+
+// =============================================================================
 // HELPERS
 // =============================================================================
 const ESTATS_ITEM = {
@@ -326,7 +346,12 @@ export default function App() {
   async function carrega() {
     try {
       const r = await window.storage.get('projectes:v2');
-      if (r?.value) setProjectes(JSON.parse(r.value));
+      if (r?.value) {
+        const llegits = JSON.parse(r.value);
+        // Migració: assegura tasquesAdmin als projectes antics
+        const migrats = llegits.map(p => p.tasquesAdmin ? p : { ...p, tasquesAdmin: tasquesAdminPerDefecte() });
+        setProjectes(migrats);
+      }
     } catch (e) { /* sense dades */ }
     setCarregant(false);
   }
@@ -346,6 +371,7 @@ export default function App() {
       informeParcial: null,
       ipr: null,
       documents: [],
+      tasquesAdmin: tasquesAdminPerDefecte(),
     };
     persisteix([p, ...projectes]);
     setSeleccionatId(p.id);
@@ -548,6 +574,7 @@ function Fila({ p, onObrir, onElimina }) {
   const term = p.dataSeparata && !p.informeParcial?.emes ? termini(p.dataSeparata, 20) : null;
   const termIPR = p.dataSolicitudIPR && !p.ipr?.emes ? termini(p.dataSolicitudIPR, 20) : null;
   const alerta = (term && term.restants <= 5) || (termIPR && termIPR.restants <= 5);
+  const cAdmin = comptesAdmin(p.tasquesAdmin);
 
   return (
     <div className="px-5 py-4 flex items-center gap-4 group" style={{ background: 'white' }}>
@@ -562,6 +589,14 @@ function Fila({ p, onObrir, onElimina }) {
             {p.cruilla && <span className="truncate font-mono">{p.cruilla}</span>}
           </div>
         </div>
+        {cAdmin.pendents > 0 && (
+          <span className="font-mono text-xs px-2 py-1 flex items-center gap-1 whitespace-nowrap"
+            title={`${cAdmin.pendents} tasques administratives pendents`}
+            style={{ background: '#F4EBD3', color: '#B8861F' }}>
+            <ClipboardCheck size={11} />
+            {cAdmin.fets}/{cAdmin.total}
+          </span>
+        )}
         {alerta && (
           <span className="font-mono text-xs px-2 py-1 flex items-center gap-1" style={{ background: '#F2DCD5', color: '#A8331F' }}>
             <Clock size={11} />
@@ -826,6 +861,8 @@ function Resum({ projecte, onActualitza }) {
         </Card>
       </div>
 
+      <TasquesAdministratives projecte={projecte} onActualitza={onActualitza} />
+
       {(termRevisio || termIPR) && (
         <Card titol="Terminis legals (20 dies)">
           <div className="grid md:grid-cols-2 gap-6">
@@ -879,6 +916,78 @@ function Card({ titol, children }) {
       <div className="font-mono text-xs uppercase tracking-widest mb-4" style={{ color: '#6B6660' }}>{titol}</div>
       {children}
     </div>
+  );
+}
+
+// =============================================================================
+// TASQUES ADMINISTRATIVES — checklist visual al Resum
+// =============================================================================
+function TasquesAdministratives({ projecte, onActualitza }) {
+  const tasques = projecte.tasquesAdmin || tasquesAdminPerDefecte();
+  const c = comptesAdmin(tasques);
+
+  function toggle(id) {
+    onActualitza(p => {
+      const llista = (p.tasquesAdmin || tasquesAdminPerDefecte()).map(t =>
+        t.id === id ? { ...t, fet: !t.fet, dataFet: !t.fet ? todayISO() : null } : t
+      );
+      return { ...p, tasquesAdmin: llista };
+    });
+  }
+
+  function setObs(id, observacions) {
+    onActualitza(p => {
+      const llista = (p.tasquesAdmin || tasquesAdminPerDefecte()).map(t =>
+        t.id === id ? { ...t, observacions } : t
+      );
+      return { ...p, tasquesAdmin: llista };
+    });
+  }
+
+  return (
+    <Card titol={`Tasques administratives · ${c.fets}/${c.total}`}>
+      <div className="space-y-px" style={{ background: 'rgba(26,24,22,0.08)' }}>
+        {TASQUES_ADMIN.map(def => {
+          const t = tasques.find(x => x.id === def.id) || { fet: false, observacions: '' };
+          return (
+            <div key={def.id} className="px-4 py-3 flex items-start gap-3" style={{ background: 'white' }}>
+              <button
+                onClick={() => toggle(def.id)}
+                className="mt-0.5 flex-shrink-0"
+                title={t.fet ? 'Marcar com a pendent' : 'Marcar com a fet'}
+                style={{
+                  width: 18, height: 18,
+                  border: `1.5px solid ${t.fet ? '#2D6B3E' : 'rgba(26,24,22,0.3)'}`,
+                  background: t.fet ? '#2D6B3E' : 'white',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                }}>
+                {t.fet && <Check size={12} style={{ color: 'white' }} />}
+              </button>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm leading-snug" style={{ textDecoration: t.fet ? 'line-through' : 'none', color: t.fet ? '#9A938A' : '#1A1816' }}>
+                  {def.label}
+                </div>
+                {t.fet && t.dataFet && (
+                  <div className="font-mono text-xs mt-0.5" style={{ color: '#9A938A' }}>Fet {fmtDateShort(t.dataFet)}</div>
+                )}
+                <input
+                  type="text"
+                  value={t.observacions || ''}
+                  onChange={e => setObs(def.id, e.target.value)}
+                  placeholder="Observacions (opcional)"
+                  className="w-full mt-1.5 px-2 py-1 text-xs bg-transparent"
+                  style={{ border: '1px solid rgba(26,24,22,0.1)' }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {c.pendents > 0 && (
+        <div className="mt-3 text-xs" style={{ color: '#B8861F' }}>
+          {c.pendents} {c.pendents === 1 ? 'tasca pendent' : 'tasques pendents'}.
+        </div>
+      )}
+    </Card>
   );
 }
 
